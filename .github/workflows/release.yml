@@ -47,10 +47,10 @@ jobs:
           cache: npm
 
       - name: Install vsce
-        run: npm install --global @vscode/vsce@4.1.1
+        run: npm install --global --ignore-scripts @vscode/vsce@4.1.1
 
       - name: npm-ci
-        run: npm ci
+        run: npm ci --ignore-scripts
 
       - name: Package
         id: package
@@ -81,7 +81,7 @@ jobs:
           node-version: 22
 
       - name: Install vsce and ovsx
-        run: npm install --global @vscode/vsce@4.1.1 ovsx@1.4.0
+        run: npm install --global --ignore-scripts @vscode/vsce@4.1.1 ovsx@1.4.0
 
       - name: Download VSIX
         uses: actions/download-artifact@v8
