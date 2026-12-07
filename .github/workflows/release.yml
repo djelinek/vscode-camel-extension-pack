@@ -1,0 +1,101 @@
+name: Release
+
+# Publishing uses trusted publishing: the VS Code Marketplace and the Open VSX Registry
+# accept an OIDC token from this workflow file in the `release` environment, so no
+# access token is stored. Renaming this file or the environment needs the trusted
+# publisher registrations of the `redhat` publisher updated.
+
+on:
+  workflow_dispatch:
+    inputs:
+      publishToMarketPlace:
+        description: Publish to the VS Code Marketplace
+        type: boolean
+        default: false
+      publishToOVSX:
+        description: Publish to the Open VSX Registry
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    outputs:
+      vsix: ${{ steps.package.outputs.vsix }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check the tag
+        if: ${{ inputs.publishToMarketPlace || inputs.publishToOVSX }}
+        run: |
+          VERSION=$(jq -r .version package.json)
+          if [ "${GITHUB_REF}" != "refs/tags/${VERSION}" ]; then
+            echo "::error::Publishing runs only on the tag ${VERSION} (the package.json version), not on ${GITHUB_REF}."
+            exit 1
+          fi
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install vsce
+        run: npm install --global --ignore-scripts @vscode/vsce@4.1.1
+
+      - name: npm-ci
+        run: npm ci --ignore-scripts
+
+      - name: Package
+        id: package
+        run: |
+          VSIX="apache-camel-extension-pack-$(jq -r .version package.json)-${GITHUB_RUN_NUMBER}.vsix"
+          vsce package -o "${VSIX}"
+          echo "vsix=${VSIX}" >> "$GITHUB_OUTPUT"
+
+      - name: Store VSIX
+        uses: actions/upload-artifact@v7
+        with:
+          name: vsix
+          path: ${{ steps.package.outputs.vsix }}
+          if-no-files-found: error
+
+  publish:
+    needs: package
+    if: ${{ inputs.publishToMarketPlace || inputs.publishToOVSX }}
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Install vsce and ovsx
+        run: npm install --global --ignore-scripts @vscode/vsce@4.1.1 ovsx@1.4.0
+
+      - name: Download VSIX
+        uses: actions/download-artifact@v8
+        with:
+          name: vsix
+
+      - name: Publish to the VS Code Marketplace
+        if: ${{ inputs.publishToMarketPlace }}
+        env:
+          VSIX: ${{ needs.package.outputs.vsix }}
+        run: vsce publish --oidc --skip-duplicate --packagePath "${VSIX}"
+
+      - name: Publish to the Open VSX Registry
+        if: ${{ inputs.publishToOVSX }}
+        env:
+          VSIX: ${{ needs.package.outputs.vsix }}
+        run: ovsx publish --trusted-publishing --skip-duplicate --packagePath "${VSIX}"
